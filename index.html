@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit Freelance</title>
+<meta name="description" content="Devis, factures conformes et suivi du chiffre d'affaires pour micro-entrepreneurs. Tout reste dans votre navigateur.">
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--ink:#1d2430;--muted:#667085;--line:#e3e0d8;--accent:#1d4ed8;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--soft:#eef2ff}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141c;--panel:#161d28;--ink:#e8edf3;--muted:#9aa6b5;--line:#263142;--accent:#7aa2ff;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--soft:#1a2440}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px 40px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:22px 0 8px}
+h1{margin:0;font-size:26px}h1 span{color:var(--accent)}
+.muted{color:var(--muted)}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:7px 13px;cursor:pointer;min-height:38px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:38px;width:100%}
+textarea{min-height:60px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tag{font-size:12px;border-radius:999px;padding:1px 9px;border:1px solid currentColor;white-space:nowrap}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.issues{background:color-mix(in srgb,var(--bad) 10%,transparent);border:1px solid var(--bad);border-radius:10px;padding:8px 12px;margin-top:10px}
+.meter{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0}.meter i{display:block;height:100%;background:var(--accent)}
+.notice{background:var(--soft);border-radius:10px;padding:10px 12px;font-size:14px}
+#print{display:none}
+@media print{
+  body{background:#fff;color:#000}.wrap{display:none}#print{display:block;padding:12mm;font-size:11pt;color:#000}
+  #print table th,#print table td{border-bottom:1px solid #ccc}
+}
+.doc-head{display:flex;justify-content:space-between;gap:20px}.doc-title{font-size:22pt;font-weight:700}
+.legal{font-size:9pt;margin-top:14px;color:#333}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Kit <span>Freelance</span></h1><div class="muted">Devis, factures conformes et suivi du chiffre d'affaires pour micro-entrepreneurs</div></div>
+    <div class="row"><button id="export">Exporter mes données</button><label class="btn" style="flex-direction:row;cursor:pointer">Importer<input type="file" id="import" accept="application/json" hidden></label></div>
+  </header>
+  <div class="notice">🔒 Tout reste dans ce navigateur (aucun compte, aucun envoi). Pensez à <b>exporter vos données</b> régulièrement. Règles vérifiées le <span id="checked"></span> : à recontrôler sur urssaf.fr et service-public.fr.</div>
+  <nav role="tablist">
+    <button data-tab="docs" aria-selected="true">Devis et factures</button>
+    <button data-tab="clients" aria-selected="false">Clients</button>
+    <button data-tab="suivi" aria-selected="false">Suivi du chiffre d'affaires</button>
+    <button data-tab="company" aria-selected="false">Mon entreprise</button>
+  </nav>
+
+  <section id="docs"></section>
+  <section id="clients" hidden></section>
+  <section id="suivi" hidden></section>
+  <section id="company" hidden></section>
+</div>
+<div id="print"></div>
+
+<script src="freelance.js"></script>
+<script>
+(function () {
+  'use strict';
+  const F = window.Freelance, $ = id => document.getElementById(id);
+  const KEY = 'kit-freelance-v1';
+  const today = () => new Date().toISOString().slice(0, 10);
+  const eur = n => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const empty = () => ({ company: { name: '', siret: '', address: '', email: '', phone: '', iban: '', activity: 'bnc', paymentDays: 30, latePenalty: 'trois fois le taux d\'intérêt légal', earlyPayment: 'Pas d\'escompte pour paiement anticipé.', rates: {} }, clients: [], docs: [], payments: [] });
+  let db; try { db = JSON.parse(localStorage.getItem(KEY)) || empty(); } catch (e) { db = empty(); }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
+  let editing = null;
+
+  $('checked').textContent = new Date(F.RULES.checkedOn).toLocaleDateString('fr-FR');
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b));
+    ['docs', 'clients', 'suivi', 'company'].forEach(id => $(id).hidden = id !== b.dataset.tab);
+    render();
+  }));
+
+  // ---------- company ----------
+  function renderCompany() {
+    const c = db.company;
+    const field = (k, label, ph = '', type = 'text') => `<label>${label}<input data-c="${k}" type="${type}" value="${esc(c[k])}" placeholder="${esc(ph)}"></label>`;
+    $('company').innerHTML = `<div class="card"><div class="grid">
+      ${field('name', 'Nom + « EI »', 'Antoine Ricci EI')}${field('siret', 'SIRET', '14 chiffres')}${field('address', 'Adresse', '1 rue…, 20250 Corte')}
+      ${field('email', 'E-mail')}${field('phone', 'Téléphone')}${field('iban', 'IBAN (affiché sur les factures)')}
+      <label>Activité<select data-c="activity">${Object.entries(F.ACTIVITIES).map(([k, a]) => `<option value="${k}" ${c.activity === k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></label>
+      ${field('paymentDays', 'Délai de paiement (jours)', '30', 'number')}${field('latePenalty', 'Taux des pénalités de retard')}
+    </div><p class="muted" style="font-size:13px">Depuis 2022, le nom doit être suivi de « EI » ou « Entrepreneur individuel ». Taux de cotisation utilisé : ${(Object.assign({}, F.RULES.contributionRates, c.rates)[F.ACTIVITIES[c.activity].rate] * 100).toFixed(1)} % (modifiable dans le fichier exporté, champ « rates », si l'URSSAF change le taux).</p></div>`;
+    $('company').querySelectorAll('[data-c]').forEach(el => el.addEventListener('change', () => { c[el.dataset.c] = el.type === 'number' ? +el.value : el.value; save(); }));
+  }
+
+  // ---------- clients ----------
+  function renderClients() {
+    $('clients').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><b>Clients</b><button class="primary" id="addClient">+ Client</button></div>
+      <div class="tw"><table><tr><th>Nom</th><th>Adresse</th><th>Professionnel</th><th>SIREN</th><th>E-mail</th><th></th></tr>
+      ${db.clients.map(cl => `<tr data-id="${cl.id}">
+        <td><input data-k="name" value="${esc(cl.name)}"></td><td><input data-k="address" value="${esc(cl.address)}"></td>
+        <td><input type="checkbox" data-k="isPro" ${cl.isPro ? 'checked' : ''} style="width:auto;min-height:auto"></td>
+        <td><input data-k="siren" value="${esc(cl.siren)}" placeholder="9 chiffres"></td><td><input data-k="email" value="${esc(cl.email)}"></td>
+        <td><button data-del="${cl.id}" title="Supprimer">✕</button></td></tr>`).join('')}
+      </table></div>${db.clients.length ? '' : '<p class="muted">Aucun client pour l\'instant.</p>'}</div>`;
+    $('addClient').onclick = () => { db.clients.push({ id: uid(), name: '', address: '', isPro: true, siren: '', email: '' }); save(); renderClients(); };
+    $('clients').querySelectorAll('tr[data-id] [data-k]').forEach(el => el.addEventListener('change', () => {
+      const cl = db.clients.find(x => x.id === el.closest('tr').dataset.id); cl[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; save();
+    }));
+    $('clients').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+      if (db.docs.some(d => d.clientId === b.dataset.del)) return alert('Ce client a des documents : il ne peut pas être supprimé.');
+      db.clients = db.clients.filter(x => x.id !== b.dataset.del); save(); renderClients();
+    });
+  }
+
+  // ---------- documents ----------
+  const TYPE = { quote: ['Devis', 'D'], invoice: ['Facture', 'F'], credit: ['Avoir', 'A'] };
+  function newDoc(type, from) {
+    const d = { id: uid(), type, number: null, status: 'draft', clientId: from ? from.clientId : (db.clients[0] || {}).id, date: today(), serviceDate: today(),
+      dueDate: F.addDays(today(), db.company.paymentDays || 30), validity: F.addDays(today(), 30), nature: 'services',
+      lines: from ? JSON.parse(JSON.stringify(from.lines)) : [{ label: '', qty: 1, unitPrice: 0 }], notes: '', fromId: from ? from.id : null };
+    if (type === 'credit') d.lines.forEach(l => l.qty = -Math.abs(l.qty));
+    db.docs.push(d); save(); editing = d.id; renderDocs();
+  }
+  function clientOf(d) { return db.clients.find(c => c.id === d.clientId) || {}; }
+  function paidAmount(d) { return db.payments.filter(p => p.docId === d.id).reduce((s, p) => s + p.amount, 0); }
+
+  function renderDocs() {
+    const list = [...db.docs].sort((a, b) => (b.date + (b.number || '')).localeCompare(a.date + (a.number || '')));
+    let html = `<div class="card"><div class="row" style="justify-content:space-between"><b>Documents</b><div class="row"><button id="newQuote">+ Devis</button><button class="primary" id="newInvoice">+ Facture</button></div></div>
+      <div class="tw"><table><tr><th>Type</th><th>N°</th><th>Date</th><th>Client</th><th class="num">Montant</th><th>État</th><th></th></tr>
+      ${list.map(d => { const t = F.totals(d.lines).ht, paid = paidAmount(d);
+        const state = d.status === 'draft' ? '<span class="tag warn">brouillon</span>' : d.type === 'invoice' ? (paid >= t ? '<span class="tag ok">payée</span>' : '<span class="tag">émise</span>') : '<span class="tag">émis</span>';
+        return `<tr><td>${TYPE[d.type][0]}</td><td>${esc(d.number || '—')}</td><td>${d.date}</td><td>${esc(clientOf(d).name)}</td><td class="num">${eur(t)}</td><td>${state}</td><td><button data-open="${d.id}">Ouvrir</button></td></tr>`; }).join('')}
+      </table></div>${list.length ? '' : '<p class="muted">Commencez par renseigner « Mon entreprise » et un client, puis créez un devis ou une facture.</p>'}</div>`;
+    const d = db.docs.find(x => x.id === editing);
+    if (d) html += editor(d);
+    $('docs').innerHTML = html;
+    $('newQuote').onclick = () => newDoc('quote'); $('newInvoice').onclick = () => newDoc('invoice');
+    $('docs').querySelectorAll('[data-open]').forEach(b => b.onclick = () => { editing = b.dataset.open; renderDocs(); });
+    if (d) bindEditor(d);
+  }
+
+  function editor(d) {
+    const locked = d.status !== 'draft', dis = locked ? 'disabled' : '', cl = clientOf(d);
+    const t = F.totals(d.lines);
+    const issues = d.type === 'quote' ? [] : F.checkInvoice(d, db.company, cl);
+    return `<div class="card" id="editor"><div class="row" style="justify-content:space-between"><b>${TYPE[d.type][0]} ${esc(d.number || '(brouillon)')}</b>
+      <div class="row">${locked ? '' : `<button class="primary" id="issue">${d.type === 'quote' ? 'Valider le devis' : 'Émettre (numéro définitif)'}</button><button id="delDraft">Supprimer le brouillon</button>`}
+      ${d.type === 'quote' && locked ? '<button class="primary" id="toInvoice">Transformer en facture</button>' : ''}
+      ${d.type === 'invoice' && locked ? '<button id="pay">Enregistrer un paiement</button><button id="credit">Créer un avoir</button>' : ''}
+      <button id="print-btn">Imprimer / PDF</button><button id="close">Fermer</button></div></div>
+      ${locked && d.type !== 'quote' ? '<p class="muted" style="font-size:13px">Document émis : il ne peut plus être modifié ni supprimé. Pour l\'annuler, créez un avoir.</p>' : ''}
+      <div class="grid" style="margin-top:10px">
+        <label>Client<select data-d="clientId" ${dis}>${db.clients.map(c => `<option value="${c.id}" ${c.id === d.clientId ? 'selected' : ''}>${esc(c.name || '(sans nom)')}</option>`).join('')}</select></label>
+        <label>Date du document<input type="date" data-d="date" value="${d.date}" ${dis}></label>
+        <label>Date de la prestation<input type="date" data-d="serviceDate" value="${d.serviceDate}" ${dis}></label>
+        ${d.type === 'quote' ? `<label>Valable jusqu'au<input type="date" data-d="validity" value="${d.validity}" ${dis}></label>` : `<label>Échéance<input type="date" data-d="dueDate" value="${d.dueDate}" ${dis}></label>`}
+        <label>Nature<select data-d="nature" ${dis}><option value="services" ${d.nature === 'services' ? 'selected' : ''}>Prestation de services</option><option value="goods" ${d.nature === 'goods' ? 'selected' : ''}>Livraison de biens</option></select></label>
+      </div>
+      <div class="tw"><table style="margin-top:10px"><tr><th>Désignation</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th><th class="num">Total HT</th><th></th></tr>
+      ${d.lines.map((l, i) => `<tr><td><input data-l="label" data-i="${i}" value="${esc(l.label)}" ${dis}></td><td><input type="number" step="0.25" data-l="qty" data-i="${i}" value="${l.qty}" ${dis} style="text-align:right"></td>
+        <td><input type="number" step="0.01" data-l="unitPrice" data-i="${i}" value="${l.unitPrice}" ${dis} style="text-align:right"></td><td class="num">${eur(F.lineTotal(l))}</td>
+        <td>${locked ? '' : `<button data-rmline="${i}">✕</button>`}</td></tr>`).join('')}
+      </table></div>${locked ? '' : '<button id="addLine" style="margin-top:6px">+ Ligne</button>'}
+      <p style="text-align:right;font-size:18px"><b>Total : ${eur(t.ttc)}</b><br><span class="muted" style="font-size:13px">${esc(F.vatMention(d.date))}</span></p>
+      <label>Notes (conditions particulières)<textarea data-d="notes" ${dis}>${esc(d.notes)}</textarea></label>
+      ${issues.length ? `<div class="issues"><b>À compléter avant d'émettre :</b><ul>${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      ${d.type === 'invoice' && locked ? `<p>Payé : <b>${eur(paidAmount(d))}</b> sur ${eur(t.ttc)}</p>` : ''}
+    </div>`;
+  }
+
+  function bindEditor(d) {
+    const ed = $('editor');
+    ed.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => { d[el.dataset.d] = el.value; save(); renderDocs(); }));
+    ed.querySelectorAll('[data-l]').forEach(el => el.addEventListener('change', () => { d.lines[+el.dataset.i][el.dataset.l] = el.dataset.l === 'label' ? el.value : +el.value; save(); renderDocs(); }));
+    ed.querySelectorAll('[data-rmline]').forEach(b => b.onclick = () => { d.lines.splice(+b.dataset.rmline, 1); save(); renderDocs(); });
+    if ($('addLine')) $('addLine').onclick = () => { d.lines.push({ label: '', qty: 1, unitPrice: 0 }); save(); renderDocs(); };
+    $('close').onclick = () => { editing = null; renderDocs(); };
+    $('print-btn').onclick = () => { renderPrint(d); window.print(); };
+    if ($('delDraft')) $('delDraft').onclick = () => { if (confirm('Supprimer ce brouillon ?')) { db.docs = db.docs.filter(x => x.id !== d.id); editing = null; save(); renderDocs(); } };
+    if ($('issue')) $('issue').onclick = () => {
+      if (d.type !== 'quote') { const iss = F.checkInvoice(d, db.company, clientOf(d)); if (iss.length) return alert('Document incomplet :\n- ' + iss.join('\n- ')); }
+      if (!confirm('Le numéro sera définitif et le document ne pourra plus être modifié. Continuer ?')) return;
+      const year = d.date.slice(0, 4), prefix = TYPE[d.type][1];
+      d.number = F.nextNumber(db.docs.map(x => x.number).filter(Boolean), prefix, year); d.status = 'issued'; save(); renderDocs();
+    };
+    if ($('toInvoice')) $('toInvoice').onclick = () => newDoc('invoice', d);
+    if ($('credit')) $('credit').onclick = () => newDoc('credit', d);
+    if ($('pay')) $('pay').onclick = () => {
+      const left = F.totals(d.lines).ttc - paidAmount(d);
+      const amount = parseFloat(prompt('Montant encaissé (€)', left.toFixed(2)) || '0');
+      const date = prompt('Date de l\'encaissement (AAAA-MM-JJ)', today());
+      if (amount > left + 0.01 && !confirm(`Ce paiement dépasse le reste dû (${eur(left)}). L'enregistrer quand même ?`)) return;
+      if (amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date || '')) { db.payments.push({ id: uid(), docId: d.id, amount, date }); save(); renderDocs(); }
+    };
+  }
+
+  function renderPrint(d) {
+    const c = db.company, cl = clientOf(d), t = F.totals(d.lines);
+    const mentions = d.type === 'quote' ? [F.vatMention(d.date), `Devis valable jusqu'au ${d.validity}.`] : F.invoiceMentions(d, c, cl);
+    $('print').innerHTML = `<div class="doc-head"><div><b>${esc(c.name)}</b><br>${esc(c.address)}<br>SIRET ${esc(c.siret)}<br>${esc(c.email)} ${esc(c.phone)}</div>
+      <div style="text-align:right"><div class="doc-title">${TYPE[d.type][0]}</div>N° ${esc(d.number || 'BROUILLON')}<br>Date : ${d.date}<br>Prestation : ${d.serviceDate}${d.fromId && d.type === 'credit' ? `<br>Annule la facture ${esc((db.docs.find(x => x.id === d.fromId) || {}).number)}` : ''}</div></div>
+      <div style="margin:18px 0 12px 55%"><b>${esc(cl.name)}</b><br>${esc(cl.address)}${cl.isPro && cl.siren ? `<br>SIREN ${esc(cl.siren)}` : ''}</div>
+      <table><tr><th>Désignation</th><th class="num">Qté</th><th class="num">PU HT</th><th class="num">Total HT</th></tr>
+      ${d.lines.map(l => `<tr><td>${esc(l.label)}</td><td class="num">${l.qty}</td><td class="num">${eur(l.unitPrice)}</td><td class="num">${eur(F.lineTotal(l))}</td></tr>`).join('')}</table>
+      <p style="text-align:right;font-size:13pt"><b>Total à payer : ${eur(t.ttc)}</b></p>
+      ${d.notes ? `<p>${esc(d.notes)}</p>` : ''}${c.iban && d.type === 'invoice' ? `<p>Règlement par virement : IBAN ${esc(c.iban)}</p>` : ''}
+      <div class="legal">${mentions.map(esc).join('<br>')}</div>`;
+  }
+
+  // ---------- follow-up ----------
+  function renderSuivi() {
+    const years = [...new Set(db.payments.map(p => p.date.slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse();
+    const year = $('suivi').dataset.year || years[0];
+    const s = F.yearStatus(db.payments, db.company.activity, +year, db.company.rates);
+    const vatTxt = { ok: ['ok', 'Sous le seuil de franchise de TVA'], near: ['warn', 'Attention : plus de 80 % du seuil de franchise de TVA'],
+      over_base: ['warn', 'Seuil de base dépassé : TVA à facturer à partir du 1er janvier suivant (sauf dépassement du seuil majoré)'],
+      over_high: ['bad', 'Seuil majoré dépassé : TVA due dès le jour du dépassement, contactez votre service des impôts'] }[s.vatState];
+    $('suivi').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><b>Année</b><select id="year" style="width:auto">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      <h3 style="margin-bottom:0">${eur(s.cashed)} encaissés</h3>
+      <p class="muted" style="margin-top:2px">Plafond micro-entreprise : ${eur(s.ceiling)} (${s.ceilingUse} % utilisé)</p><div class="meter"><i style="width:${Math.min(100, s.ceilingUse)}%"></i></div>
+      <p class="${vatTxt[0]}"><b>${vatTxt[1]}</b> (seuils ${eur(s.vatBase)} / ${eur(s.vatHigh)})</p>
+      <div class="tw"><table><tr><th>Trimestre</th><th class="num">Encaissé</th><th class="num">Cotisations estimées (${(s.rate * 100).toFixed(1)} %)</th></tr>
+      ${s.byQuarter.map((q, i) => `<tr><td>T${i + 1}</td><td class="num">${eur(q)}</td><td class="num">${eur(s.contributionsByQuarter[i])}</td></tr>`).join('')}
+      <tr><th>Total</th><th class="num">${eur(s.cashed)}</th><th class="num">${eur(s.contributions)}</th></tr></table></div>
+      <p class="muted" style="font-size:13px">Estimation hors CFP, versement libératoire et ACRE. Les montants à déclarer sont ceux <b>encaissés</b>, pas ceux facturés. Mettez de côté ce montant chaque mois.</p></div>`;
+    $('year').onchange = e => { $('suivi').dataset.year = e.target.value; renderSuivi(); };
+  }
+
+  // ---------- export / import ----------
+  $('export').onclick = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }));
+    a.download = `kit-freelance-${today()}.json`; a.click();
+  };
+  $('import').onchange = e => {
+    const f = e.target.files[0]; if (!f) return; const r = new FileReader();
+    r.onload = () => { try { const data = JSON.parse(r.result); if (!data.company || !Array.isArray(data.docs)) throw 0; if (confirm('Remplacer les données actuelles par ce fichier ?')) { db = data; save(); render(); } } catch (err) { alert('Fichier invalide'); } };
+    r.readAsText(f);
+  };
+
+  function render() {
+    if (!$('docs').hidden) renderDocs(); if (!$('clients').hidden) renderClients();
+    if (!$('suivi').hidden) renderSuivi(); if (!$('company').hidden) renderCompany();
+  }
+  render();
+})();
+</script>
+</body>
+</html>
